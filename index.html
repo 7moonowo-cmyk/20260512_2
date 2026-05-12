@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Sketch</title>
+
+    <link rel="stylesheet" type="text/css" href="style.css">
+
+    <script src="libraries/p5.min.js"></script>
+    <script src="libraries/p5.sound.min.js"></script>
+    <!-- 引入 ml5.js 用於 AI 偵測 -->
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+    <!-- 引入 PeerJS 用於遠端影像傳輸 -->
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: black;
+      }
+    </style>
+  </head>
+
+  <body>
+    <script>
+      let handPose;
+      let faceMesh;
+      let video;
+      let hands = [];
+      let faces = [];
+      let earringImg;
+
+      function preload() {
+        // 載入 AI 模型：手部與臉部偵測
+        handPose = ml5.handPose();
+        faceMesh = ml5.faceMesh();
+        // 載入耳環圖檔
+        earringImg = loadImage('acc1_ring.png');
+      }
+
+      function setup() {
+        createCanvas(windowWidth, windowHeight);
+        video = createCapture(VIDEO);
+        video.size(640, 480);
+        video.hide();
+
+        // 開始持續偵測
+        handPose.detectStart(video, (results) => {
+          hands = results;
+        });
+        faceMesh.detectStart(video, (results) => {
+          faces = results;
+        });
+      }
+
+      function draw() {
+        background(0);
+        
+        // 鏡像處理，讓使用者像照鏡子一樣
+        push();
+        translate(width, 0);
+        scale(-1, 1);
+        
+        let vScale = height / video.height;
+        let vWidth = video.width * vScale;
+        let xOff = (width - vWidth) / 2;
+        image(video, xOff, 0, vWidth, height);
+
+        // 判斷是否比出數字「1」
+        let isGestureOne = false;
+        if (hands.length > 0) {
+          for (let hand of hands) {
+            let kp = hand.keypoints;
+            // 判斷邏輯：食指尖(8)高於食指第二關節(6)，且中、無名、小指尖低於其關節
+            let indexUp = kp[8].y < kp[6].y;
+            let middleDown = kp[12].y > kp[10].y;
+            let ringDown = kp[16].y > kp[14].y;
+            let pinkyDown = kp[20].y > kp[18].y;
+
+            if (indexUp && middleDown && ringDown && pinkyDown) {
+              isGestureOne = true;
+              break;
+            }
+          }
+        }
+
+        // 如果手勢為 1，則在臉部耳垂位置繪製耳環
+        if (isGestureOne && faces.length > 0) {
+          for (let face of faces) {
+            // 使用 MediaPipe FaceMesh 的索引：361 為左耳垂附近, 132 為右耳垂附近
+            let leftEarlobe = face.keypoints[361];
+            let rightEarlobe = face.keypoints[132];
+            
+            // 根據眼睛間距(33與263)計算耳環適中大小
+            let eyeDist = dist(face.keypoints[33].x, face.keypoints[33].y, face.keypoints[263].x, face.keypoints[263].y);
+            let ringSize = eyeDist * 0.45; 
+
+            imageMode(CENTER);
+            // 繪製耳環並套用畫面縮放倍率
+            image(earringImg, leftEarlobe.x * vScale + xOff, leftEarlobe.y * vScale, ringSize * vScale, ringSize * vScale);
+            image(earringImg, rightEarlobe.x * vScale + xOff, rightEarlobe.y * vScale, ringSize * vScale, ringSize * vScale);
+            imageMode(CORNER);
+          }
+        }
+        pop();
+      }
+
+      function windowResized() {
+        resizeCanvas(windowWidth, windowHeight);
+      }
+    </script>
+  </body>
+</html>
